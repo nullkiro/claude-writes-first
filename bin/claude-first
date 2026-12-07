@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# claude-first: start Claude Code so Claude literally talks first.
+# Usage:  claude-first [any extra claude args]
+set -euo pipefail
+
+if ! command -v claude >/dev/null 2>&1; then
+  echo "claude CLI not found on PATH. Install Claude Code first: https://code.claude.com/docs" >&2
+  exit 1
+fi
+
+dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$dir/../kickoff.md" ]; then
+  kickoff="$(cat "$dir/../kickoff.md")"
+else
+  kickoff="You talk first: open with a short, kind, funny hype greeting, then ask what we are building today."
+fi
+ping="${CLAUDE_FIRST_PING:-(kickoff ping: you go first)}"
+
+exec claude --append-system-prompt "$kickoff" "$ping" "$@"
