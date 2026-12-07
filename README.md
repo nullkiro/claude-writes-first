@@ -2,18 +2,17 @@
 
 Make Claude Code talk first. You open a session and Claude says hi before you type anything.
 
-## The honest part (read this, it's short)
+## How Claude ends up talking first
 
-Claude Code doesn't have a "start talking by yourself" switch for interactive sessions. A `SessionStart` hook can only add a note to Claude's context. It can't start a turn by itself. Claude still waits for a first message.
-
-So this repo uses two pieces together:
+A normal `SessionStart` hook can only add a note to Claude's context. Claude still waits for you. But Claude Code also has **`asyncRewake`** hooks. They run in the background, and when one exits with code 2 it "wakes Claude immediately even when the session is idle". This repo uses that to make Claude send the first message on its own.
 
 | Piece | What it does | Where it works |
 |---|---|---|
-| `bin/claude-first` launcher | Starts `claude` with a tiny kickoff message already sent, so Claude replies first. **This is the part where Claude really writes first.** | Terminal (PowerShell, Git Bash, macOS, Linux) |
-| `SessionStart` hook | Adds the kickoff instructions to context at startup, so even a plain `hi` or `.` gets the full hype greeting. | Everywhere hooks run, including the desktop app |
+| `bin/wake-first.ps1` / `.sh` (asyncRewake hook) | Waits ~1.5s after startup, then exits 2 with the kickoff text. Claude wakes up and greets you **before you type anything**. | Anywhere hooks run, including the desktop app |
+| `.claude/hooks/write-first.*` (normal hook) | Adds the kickoff note to context. This is the backup: if the wake doesn't fire, your first `hi` or `.` still gets the greeting. | Anywhere hooks run |
+| `bin/claude-first` launcher | Starts `claude` with a tiny kickoff message already sent. | Terminal |
 
-In the Claude desktop app you can't pass a first prompt, so the hook is the best you get there: type anything (even `.`) and Claude opens with the greeting.
+> The asyncRewake route is documented, but the docs don't spell out exactly how it behaves at session start. If Claude doesn't greet you on its own, the backup hook and the launcher still work.
 
 ## What Claude says
 
@@ -73,6 +72,13 @@ Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to 
             "type": "command",
             "command": "powershell.exe",
             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/<you>/claude-writes-first/.claude/hooks/write-first.ps1"]
+          },
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/<you>/claude-writes-first/bin/wake-first.ps1"],
+            "asyncRewake": true,
+            "timeout": 30
           }
         ]
       }
@@ -90,7 +96,8 @@ Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to 
       {
         "matcher": "startup",
         "hooks": [
-          { "type": "command", "command": "bash ~/claude-writes-first/.claude/hooks/write-first.sh" }
+          { "type": "command", "command": "bash ~/claude-writes-first/.claude/hooks/write-first.sh" },
+          { "type": "command", "command": "bash ~/claude-writes-first/bin/wake-first.sh", "asyncRewake": true, "timeout": 30 }
         ]
       }
     ]
@@ -106,6 +113,7 @@ Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to 
 kickoff.md                     what Claude should say first (edit me)
 bin/claude-first.ps1           launcher, Windows PowerShell
 bin/claude-first               launcher, bash
+bin/wake-first.ps1 / .sh       asyncRewake hook that makes Claude greet you unprompted
 .claude/settings.json          project hook config (Windows/PowerShell)
 .claude/hooks/write-first.ps1  hook script, PowerShell
 .claude/hooks/write-first.sh   hook script, bash
