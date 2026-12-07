@@ -1,24 +1,25 @@
 # claude-writes-first 👋
 
-Make Claude Code talk first. You open a session and Claude says hi before you type anything.
+Make Claude Code talk first. Run `claude-first` in a terminal and Claude says hi before you type anything.
 
-## How Claude ends up talking first
+## How it works
 
-A normal `SessionStart` hook can only add a note to Claude's context. Claude still waits for you. But Claude Code also has **`asyncRewake`** hooks. They run in the background, and when one exits with code 2 it "wakes Claude immediately even when the session is idle". This repo uses that to make Claude send the first message on its own.
+`claude "<prompt>"` starts an interactive Claude Code session with that prompt already sent. The `claude-first` launcher uses that. It sends a tiny kickoff ping and puts [`kickoff.md`](kickoff.md) in `--append-system-prompt`, so Claude's first reply is the greeting. You open the terminal and Claude talks first. That's all there is to it.
 
-| Piece | What it does | Where it works |
-|---|---|---|
-| `bin/wake-first.ps1` / `.sh` (asyncRewake hook) | Waits ~1.5s after startup, then exits 2 with the kickoff text. Claude wakes up and greets you **before you type anything**. | Anywhere hooks run, including the desktop app |
-| `.claude/hooks/write-first.*` (normal hook) | Adds the kickoff note to context. This is the backup: if the wake doesn't fire, your first `hi` or `.` still gets the greeting. | Anywhere hooks run |
-| `bin/claude-first` launcher | Starts `claude` with a tiny kickoff message already sent. | Terminal |
+There's also an optional `SessionStart` hook. It adds the kickoff note to Claude's context, so in places where the launcher can't run, your first `hi` or `.` still gets the full greeting.
 
-> The asyncRewake route is documented, but the docs don't spell out exactly how it behaves at session start. If Claude doesn't greet you on its own, the backup hook and the launcher still work.
+## The honest part
+
+- **Desktop app:** Claude can't talk first in the Claude desktop app. It doesn't start Claude until you send your first message, so hooks (including `asyncRewake` ones) have nothing to wake up. We tested this. The hook gets you the greeting after you type `.`, and that's as close as the app can get.
+- **Plain `claude`:** hooks alone can't start a turn. A `SessionStart` hook only adds context. That's why the launcher exists.
 
 ## What Claude says
 
-Whatever's in [`kickoff.md`](kickoff.md). Out of the box it's a short Gen Z hype greeting that ends by asking what we're cooking today. Edit that file to change the vibe. Both the hook and the launcher read it.
+Whatever's in [`kickoff.md`](kickoff.md). Out of the box it's a short Gen Z hype greeting that ends by asking what we're cooking today. Edit that file to change the vibe. The launcher and the hook both read it.
 
 ## Install
+
+You need the [Claude Code CLI](https://code.claude.com/docs) on your PATH. The desktop app doesn't add it.
 
 ### 1. Get the repo
 
@@ -26,12 +27,12 @@ Whatever's in [`kickoff.md`](kickoff.md). Out of the box it's a short Gen Z hype
 git clone https://github.com/<you>/claude-writes-first.git $HOME\claude-writes-first
 ```
 
-### 2a. Launcher (Claude really talks first)
+### 2. Launcher
 
-**Windows PowerShell.** Add a `claude-first` command to your profile:
+**Windows.** `bin\claude-first.cmd` works from PowerShell and cmd with any execution policy. Put the `bin` folder on your PATH:
 
 ```powershell
-Add-Content $PROFILE "`nfunction claude-first { & `"$HOME\claude-writes-first\bin\claude-first.ps1`" @args }"
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ";$HOME\claude-writes-first\bin", 'User')
 ```
 
 Open a new terminal, `cd` into any project, and run:
@@ -49,15 +50,15 @@ claude-first
 ```
 
 Extra args go straight through to `claude`, for example `claude-first --model opus`.
-Want a different first message? Set `CLAUDE_FIRST_PING`, like `$env:CLAUDE_FIRST_PING = "yo"`.
+Want a different ping? Set `CLAUDE_FIRST_PING`, like `$env:CLAUDE_FIRST_PING = "yo"`.
 
-### 2b. Hook (one project)
+### 3. Optional: hook for one project
 
-Copy `.claude/settings.json`, `.claude/hooks/`, and `kickoff.md` into a project. Then start Claude Code there.
+Copy `.claude/settings.json`, `.claude/hooks/`, and `kickoff.md` into a project.
 
-### 2c. Hook (every project)
+### 3b. Optional: hook for every project
 
-Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to it. Then merge this into your user settings, `~/.claude/settings.json`:
+Copy `kickoff.md` into `.claude/hooks/` so the script finds it next to itself. Then merge this into `~/.claude/settings.json`:
 
 **Windows:**
 
@@ -72,13 +73,6 @@ Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to 
             "type": "command",
             "command": "powershell.exe",
             "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/<you>/claude-writes-first/.claude/hooks/write-first.ps1"]
-          },
-          {
-            "type": "command",
-            "command": "powershell.exe",
-            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "C:/Users/<you>/claude-writes-first/bin/wake-first.ps1"],
-            "asyncRewake": true,
-            "timeout": 30
           }
         ]
       }
@@ -96,8 +90,7 @@ Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to 
       {
         "matcher": "startup",
         "hooks": [
-          { "type": "command", "command": "bash ~/claude-writes-first/.claude/hooks/write-first.sh" },
-          { "type": "command", "command": "bash ~/claude-writes-first/bin/wake-first.sh", "asyncRewake": true, "timeout": 30 }
+          { "type": "command", "command": "bash ~/claude-writes-first/.claude/hooks/write-first.sh" }
         ]
       }
     ]
@@ -105,31 +98,25 @@ Copy `kickoff.md` into `.claude/hooks/`, so the script finds it sitting next to 
 }
 ```
 
-`"matcher": "startup"` means it only fires on brand-new sessions. It stays quiet on `--resume`, `/clear`, and compaction. Add `|resume` if you want a greeting when you come back too.
+`"matcher": "startup"` means the hook only fires on brand-new sessions.
 
 ## Files
 
 ```
 kickoff.md                     what Claude should say first (edit me)
-bin/claude-first.ps1           launcher, Windows PowerShell
+bin/claude-first.cmd           launcher, Windows (cmd + PowerShell, any execution policy)
+lib/claude-first.ps1           launcher logic, PowerShell (called by the .cmd)
 bin/claude-first               launcher, bash
-bin/wake-first.ps1 / .sh       asyncRewake hook that makes Claude greet you unprompted
-.claude/settings.json          project hook config (Windows/PowerShell)
-.claude/hooks/write-first.ps1  hook script, PowerShell
-.claude/hooks/write-first.sh   hook script, bash
+.claude/settings.json          optional project hook config (Windows)
+.claude/hooks/write-first.ps1  optional hook script, PowerShell
+.claude/hooks/write-first.sh   optional hook script, bash
 ```
-
-## How it works
-
-- **Hook:** Claude Code adds a `SessionStart` hook's plain stdout to Claude's context. The script just prints `kickoff.md`.
-- **Launcher:** `claude "<prompt>"` starts an interactive session with that prompt as the first message. The launcher sends a tiny ping and puts `kickoff.md` in `--append-system-prompt`, so Claude's first reply is the greeting.
-- Headless (`claude -p`) runs also support a `SessionStart` output field called `initialUserMessage`. This repo doesn't need it because the launcher covers the interactive case.
 
 ## Troubleshooting
 
-- **No greeting:** run `/hooks` in Claude Code and check that the SessionStart hook shows up. Then run the script by hand. It should print the kickoff text.
-- **"running scripts is disabled":** the hook already passes `-ExecutionPolicy Bypass`. For the launcher, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
-- **`claude` not found:** the launcher needs the Claude Code CLI on your PATH. The desktop app doesn't put it there.
+- **`claude` not found:** install the Claude Code CLI and open a new terminal.
+- **`claude-first` not found:** open a new terminal after changing PATH.
+- **No greeting from the hook:** run `/hooks` in Claude Code and check that the SessionStart hook is listed.
 
 ## License
 
